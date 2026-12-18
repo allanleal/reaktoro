@@ -26,13 +26,50 @@
 namespace Reaktoro {
 namespace {
 
+// The factor from a ThermoFun volume to m3/mol. ThermoFun 2.0 and newer give m3/mol (and define THERMOFUN_VOLUME_SI);
+// older versions give J/bar.
+#ifdef THERMOFUN_VOLUME_SI
+constexpr double volumeToCubicMeters = 1.0;
+#else
+constexpr double volumeToCubicMeters = 1.0e-05;
+#endif
+
+// Reaktoro adds the terms RT ln(P/Pr) and RT ln(phi) of a gas in its activity models. So the standard properties of a gas
+// must be those at the reference pressure. ThermoFun 2.0 adds both terms to G by default; these options remove them.
+// Older versions of ThermoFun do not have the options (or have them off), and give G at the reference pressure.
+template<typename Preferences>
+auto removePressureTermOfGases(Preferences& p, int) -> decltype(p.apply_pressure_correction_to_gas_props = false, void())
+{
+    p.apply_pressure_correction_to_gas_props = false;
+}
+template<typename Preferences>
+auto removePressureTermOfGases(Preferences&, long) -> void {}
+
+template<typename Preferences>
+auto removeFugacityTermOfGases(Preferences& p, int) -> decltype(p.cancel_fugacity_coefficient_in_gas_props = true, void())
+{
+    p.cancel_fugacity_coefficient_in_gas_props = true;
+}
+template<typename Preferences>
+auto removeFugacityTermOfGases(Preferences&, long) -> void {}
+
+template<typename Engine>
+auto useStandardStateOfGases(Engine& engine, int) -> decltype(engine.preferences(), void())
+{
+    removePressureTermOfGases(engine.preferences(), 0);
+    removeFugacityTermOfGases(engine.preferences(), 0);
+}
+template<typename Engine>
+auto useStandardStateOfGases(Engine&, long) -> void {}
+
 auto convertProps(const ThermoFun::ThermoPropertiesSubstance& other, const ThermoFun::Substance& substance) -> StandardThermoProps
 {
+    // In ThermoFun 2.0 and newer, val is a number type that converts to double, but not to real by assignment
     StandardThermoProps converted;
-    converted.G0  = other.gibbs_energy.val;
-    converted.H0  = other.enthalpy.val;
-    converted.V0  = other.volume.val * 1.0e-05; // from J/bar to m3/mol
-    converted.Cp0 = other.heat_capacity_cp.val;
+    converted.G0  = static_cast<double>(other.gibbs_energy.val);
+    converted.H0  = static_cast<double>(other.enthalpy.val);
+    converted.V0  = static_cast<double>(other.volume.val) * volumeToCubicMeters;
+    converted.Cp0 = static_cast<double>(other.heat_capacity_cp.val);
 
     // Reaktoro expects zero standard molar volumes for gases.
     if(substance.aggregateState() == ThermoFun::AggregateState::GAS)
@@ -57,6 +94,9 @@ struct ThermoFunEngine::Impl
     {
         // Set solvent symbol, the HGK, JN water solvent model are defined in this record
         engine.setSolventSymbol("H2O@");
+
+        // The properties of gases at the reference pressure (see useStandardStateOfGases)
+        useStandardStateOfGases(engine, 0);
     }
 
     /// Return the standard thermodynamic properties of a chemical species with given name.
