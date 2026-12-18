@@ -21,6 +21,12 @@ import os
 import pytest
 
 
+# Reference values that changed in ThermoFun 2.0:
+# - Cp0 of CO2(g) has the residual heat capacity of its fluid equation of state (CORK, implementation consistent);
+# - V0 of Calcite has the Landau volume term also at exactly 298.15 K and 1 bar (ThermoFun 0.x left it out at that point).
+expectedCp0CO2, expectedV0Calcite = 3.730939e+01, 3.697821e-05
+
+
 dir = os.path.dirname(os.path.realpath(__file__))
 
 REAKTORO_DATABASES_DIR = os.path.join(dir, "..", "..", "..", "embedded", "databases")
@@ -134,7 +140,7 @@ def testThermoFunDatabase():
         assert props.V0.val()  == pytest.approx(0.00000000000)
         assert props.VT0.val() == pytest.approx(0.00000000000)
         assert props.VP0.val() == pytest.approx(0.00000000000)
-        assert props.Cp0.val() == pytest.approx( 3.710812e+01)
+        assert props.Cp0.val() == pytest.approx(expectedCp0CO2)
 
         # Testing attributes and thermodynamic properties of Calcite
         species = db.species().get("Calcite")
@@ -147,7 +153,7 @@ def testThermoFunDatabase():
         props = species.standardThermoProps(T, P)
         assert props.G0.val()  == pytest.approx(-1.129195e+06)
         assert props.H0.val()  == pytest.approx(-1.207470e+06)
-        assert props.V0.val()  == pytest.approx( 3.689000e-05)
+        assert props.V0.val()  == pytest.approx(expectedV0Calcite)
         assert props.VT0.val() == pytest.approx(0.00000000000)
         assert props.VP0.val() == pytest.approx(0.00000000000)
         assert props.Cp0.val() == pytest.approx( 8.337073e+01)
@@ -299,3 +305,15 @@ def testThermoFunDatabase():
 
 #     with pytest.raises(RuntimeError):
 #         assert ThermoFunDatabase.fromFile("not-a-valid-file-name")
+
+
+def testThermoFunDatabaseStandardPropertiesOfGases():
+    # Reaktoro adds RT ln(P/Pr) and RT ln(phi) of a gas in its activity models. So G0 of a gas must not depend on P,
+    # also for a gas with a fluid equation of state (CO2 in aq17 has CORK). ThermoFun 2.0 adds both terms by default.
+    ThermoFunDatabase.disableLogging()
+    db = ThermoFunDatabase("aq17")
+    species = db.species().get("CO2")
+    T = 473.15
+    G0at1bar = species.standardThermoProps(T, 1.0e5).G0.val()
+    assert species.standardThermoProps(T, 1.0e7).G0.val() == pytest.approx(G0at1bar)
+    assert species.standardThermoProps(T, 1.0e8).G0.val() == pytest.approx(G0at1bar)

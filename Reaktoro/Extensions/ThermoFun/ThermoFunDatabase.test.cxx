@@ -20,6 +20,13 @@
 
 // ThermoFun includes
 #include <ThermoFun/Database.h>
+#include <ThermoFun/ThermoEngine.h>
+
+// Reference values that changed in ThermoFun 2.0:
+// - Cp0 of CO2(g) has the residual heat capacity of its fluid equation of state (CORK, implementation consistent);
+// - V0 of Calcite has the Landau volume term also at exactly 298.15 K and 1 bar (ThermoFun 0.x left it out at that point).
+const auto expectedCp0CO2 = 3.730939e+01;
+const auto expectedV0Calcite = 3.697821e-05;
 
 // Reaktoro includes
 #include <Reaktoro/Extensions/ThermoFun/ThermoFunDatabase.hpp>
@@ -133,7 +140,7 @@ TEST_CASE("Testing ThermoFunDatabase", "[ThermoFunDatabase]")
             CHECK( props.V0  == Approx(0.00000000000) );
             CHECK( props.VT0 == Approx(0.00000000000) );
             CHECK( props.VP0 == Approx(0.00000000000) );
-            CHECK( props.Cp0 == Approx( 3.710812e+01) );
+            CHECK( props.Cp0 == Approx(expectedCp0CO2) );
 
             //--------------------------------------------------------------------------------------------------
             // Testing attributes and thermodynamic properties of Calcite
@@ -148,7 +155,7 @@ TEST_CASE("Testing ThermoFunDatabase", "[ThermoFunDatabase]")
             props = species.standardThermoProps(T, P);
             CHECK( props.G0  == Approx(-1.129195e+06) );
             CHECK( props.H0  == Approx(-1.207470e+06) );
-            CHECK( props.V0  == Approx( 3.689000e-05) );
+            CHECK( props.V0  == Approx(expectedV0Calcite) );
             CHECK( props.VT0 == Approx(0.00000000000) );
             CHECK( props.VP0 == Approx(0.00000000000) );
             CHECK( props.Cp0 == Approx( 8.337073e+01) );
@@ -201,4 +208,50 @@ TEST_CASE("Testing ThermoFunDatabase", "[ThermoFunDatabase]")
     CHECK_THROWS( ThermoFunDatabase("not-a-valid-file-name") );
     CHECK_THROWS( ThermoFunDatabase::withName("not-a-valid-file-name") );
     CHECK_THROWS( ThermoFunDatabase::fromFile("not-a-valid-file-name") );
+}
+
+TEST_CASE("Testing standard properties of gases in ThermoFunDatabase", "[ThermoFunDatabase]")
+{
+    // Reaktoro adds RT ln(P/Pr) and RT ln(phi) of a gas in its activity models. So G0 of a gas must not depend on P,
+    // also for a gas with a fluid equation of state (CO2 in aq17 has CORK). ThermoFun 2.0 adds both terms by default.
+    ThermoFunDatabase::disableLogging();
+    const auto db = ThermoFunDatabase("aq17");
+    const auto species = db.species().get("CO2");
+    const auto T = 473.15;
+    const auto G0at1bar = species.standardThermoProps(T, 1.0e5).G0;
+    CHECK( species.standardThermoProps(T, 1.0e7).G0 == Approx(G0at1bar) );
+    CHECK( species.standardThermoProps(T, 1.0e8).G0 == Approx(G0at1bar) );
+}
+
+TEST_CASE("Testing derivatives of standard properties in ThermoFunDatabase", "[ThermoFunDatabase]")
+{
+    // ThermoFun gives the derivatives of its values with respect to T and P. They must be in the gradient
+    // of the real values when T or P is seeded (for example, in an equilibrium calculation with unknown T or P).
+    ThermoFunDatabase::disableLogging();
+    const auto db = ThermoFunDatabase("aq17");
+    const auto T0 = 473.15;
+    const auto P0 = 5.0e6;
+    const auto dT = 1.0e-3;
+    const auto dP = 1.0e2;
+    for(auto name : {"Ca+2", "Calcite", "H2O@", "CO2"})
+    {
+        INFO("species: " << name);
+        const auto species = db.species().get(name);
+        const auto value = [&](double T, double P) { return species.standardThermoProps(T, P); };
+
+        real T = T0;
+        real P = P0;
+        autodiff::seed(T);
+        auto props = species.standardThermoProps(T, P);
+        CHECK( grad(props.G0) == Approx((value(T0 + dT, P0).G0 - value(T0 - dT, P0).G0).val() / (2*dT)) );
+        CHECK( grad(props.H0) == Approx((value(T0 + dT, P0).H0 - value(T0 - dT, P0).H0).val() / (2*dT)) );
+        CHECK( grad(props.H0) == Approx(props.Cp0.val()) );
+        autodiff::unseed(T);
+
+        autodiff::seed(P);
+        props = species.standardThermoProps(T, P);
+        CHECK( grad(props.G0) == Approx((value(T0, P0 + dP).G0 - value(T0, P0 - dP).G0).val() / (2*dP)).margin(1e-12) );
+        CHECK( grad(props.G0) == Approx(props.V0.val()).margin(1e-12) ); // V0 = 0 for a gas, and so is dG0/dP
+        autodiff::unseed(P);
+    }
 }

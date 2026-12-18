@@ -15,7 +15,7 @@ dependencies:
   - cmake
   - cpp-tabulate
   - doxygen =1.9.1  # [linux]
-  - eigen
+  - eigen =3.4                             # Reaktoro needs Eigen 3.4 (Eigen 5 is not accepted by its CMake files)
   - fire
   - git
   - graphviz  # [linux]
@@ -41,9 +41,9 @@ dependencies:
   - pytest-xdist
   - python ={{ python_version }}
   - reaktplot >=0.4.1
-  - thermofun =0.4.5
+  - thermofun >=2.1.2
   - nbformat                               # needed if using plotly in Jupyter Notebooks in Visual Studio Code
-  - spdlog =1.12                           # needed to avoid issues with chemicalfun/thermofun's potential incompatibility with spdlog
+  - spdlog                                 # the version that thermofun was built with
   - tsl_ordered_map
   - valgrind  # [linux]
   - vs2019_win-64  # [win]

@@ -26,13 +26,22 @@
 namespace Reaktoro {
 namespace {
 
-auto convertProps(const ThermoFun::ThermoPropertiesSubstance& other, const ThermoFun::Substance& substance) -> StandardThermoProps
+/// Convert a ThermoFun value into a real. ThermoFun gives the value and its exact derivatives ddt (per K) and ddp (per Pa);
+/// the derivatives go into the gradient of the real, by the chain rule with the seeds of T and P.
+auto convertScalar(const Reaktoro_::ThermoScalar& x, const real& T, const real& P) -> real
+{
+    real converted = static_cast<double>(x.val);  // val converts to double, but not to real by assignment
+    converted[1] = static_cast<double>(x.ddt) * T[1] + static_cast<double>(x.ddp) * P[1];
+    return converted;
+}
+
+auto convertProps(const ThermoFun::ThermoPropertiesSubstance& other, const ThermoFun::Substance& substance, const real& T, const real& P) -> StandardThermoProps
 {
     StandardThermoProps converted;
-    converted.G0  = other.gibbs_energy.val;
-    converted.H0  = other.enthalpy.val;
-    converted.V0  = other.volume.val * 1.0e-05; // from J/bar to m3/mol
-    converted.Cp0 = other.heat_capacity_cp.val;
+    converted.G0  = convertScalar(other.gibbs_energy, T, P);
+    converted.H0  = convertScalar(other.enthalpy, T, P);
+    converted.V0  = convertScalar(other.volume, T, P);
+    converted.Cp0 = convertScalar(other.heat_capacity_cp, T, P);
 
     // Reaktoro expects zero standard molar volumes for gases.
     if(substance.aggregateState() == ThermoFun::AggregateState::GAS)
@@ -57,6 +66,10 @@ struct ThermoFunEngine::Impl
     {
         // Set solvent symbol, the HGK, JN water solvent model are defined in this record
         engine.setSolventSymbol("H2O@");
+
+        // Reaktoro adds RT ln(P/Pr) and RT ln(phi) of a gas in its activity models, so G of a gas must be that at the
+        // reference pressure. ThermoFun adds both terms by default; this option removes them.
+        engine.preferences().useStandardStateOfGases();
     }
 
     /// Return the standard thermodynamic properties of a chemical species with given name.
@@ -78,7 +91,7 @@ struct ThermoFunEngine::Impl
         double Tval = T.val();
         double Pval = P.val();
         const auto props = engine.thermoPropertiesSubstance(Tval, Pval, substance);
-        return convertProps(props, substance);
+        return convertProps(props, substance, T, P);
     }
 };
 
