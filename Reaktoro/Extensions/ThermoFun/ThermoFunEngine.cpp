@@ -62,14 +62,26 @@ auto useStandardStateOfGases(Engine& engine, int) -> decltype(engine.preferences
 template<typename Engine>
 auto useStandardStateOfGases(Engine&, long) -> void {}
 
-auto convertProps(const ThermoFun::ThermoPropertiesSubstance& other, const ThermoFun::Substance& substance) -> StandardThermoProps
+/// Convert a ThermoFun value into a real. ThermoFun 2.0 and newer give exact derivatives ddt (per K) and ddp (per Pa):
+/// they go into the gradient of the real, by the chain rule with the seeds of T and P. Older versions: the value only.
+template<typename Scalar>
+auto convertScalar(const Scalar& x, const real& T, const real& P, double factor = 1.0) -> real
 {
     // In ThermoFun 2.0 and newer, val is a number type that converts to double, but not to real by assignment
+    real converted = static_cast<double>(x.val) * factor;
+#ifdef THERMOFUN_VOLUME_SI
+    converted[1] = (static_cast<double>(x.ddt) * T[1] + static_cast<double>(x.ddp) * P[1]) * factor;
+#endif
+    return converted;
+}
+
+auto convertProps(const ThermoFun::ThermoPropertiesSubstance& other, const ThermoFun::Substance& substance, const real& T, const real& P) -> StandardThermoProps
+{
     StandardThermoProps converted;
-    converted.G0  = static_cast<double>(other.gibbs_energy.val);
-    converted.H0  = static_cast<double>(other.enthalpy.val);
-    converted.V0  = static_cast<double>(other.volume.val) * volumeToCubicMeters;
-    converted.Cp0 = static_cast<double>(other.heat_capacity_cp.val);
+    converted.G0  = convertScalar(other.gibbs_energy, T, P);
+    converted.H0  = convertScalar(other.enthalpy, T, P);
+    converted.V0  = convertScalar(other.volume, T, P, volumeToCubicMeters);
+    converted.Cp0 = convertScalar(other.heat_capacity_cp, T, P);
 
     // Reaktoro expects zero standard molar volumes for gases.
     if(substance.aggregateState() == ThermoFun::AggregateState::GAS)
@@ -118,7 +130,7 @@ struct ThermoFunEngine::Impl
         double Tval = T.val();
         double Pval = P.val();
         const auto props = engine.thermoPropertiesSubstance(Tval, Pval, substance);
-        return convertProps(props, substance);
+        return convertProps(props, substance, T, P);
     }
 };
 

@@ -227,3 +227,38 @@ TEST_CASE("Testing standard properties of gases in ThermoFunDatabase", "[ThermoF
     CHECK( species.standardThermoProps(T, 1.0e7).G0 == Approx(G0at1bar) );
     CHECK( species.standardThermoProps(T, 1.0e8).G0 == Approx(G0at1bar) );
 }
+
+#ifdef THERMOFUN_VOLUME_SI
+TEST_CASE("Testing derivatives of standard properties in ThermoFunDatabase", "[ThermoFunDatabase]")
+{
+    // ThermoFun 2.0 and newer give the derivatives of its values with respect to T and P. They must be in the gradient
+    // of the real values when T or P is seeded (for example, in an equilibrium calculation with unknown T or P).
+    ThermoFunDatabase::disableLogging();
+    const auto db = ThermoFunDatabase("aq17");
+    const auto T0 = 473.15;
+    const auto P0 = 5.0e6;
+    const auto dT = 1.0e-3;
+    const auto dP = 1.0e2;
+    for(auto name : {"Ca+2", "Calcite", "H2O@", "CO2"})
+    {
+        INFO("species: " << name);
+        const auto species = db.species().get(name);
+        const auto value = [&](double T, double P) { return species.standardThermoProps(T, P); };
+
+        real T = T0;
+        real P = P0;
+        autodiff::seed(T);
+        auto props = species.standardThermoProps(T, P);
+        CHECK( grad(props.G0) == Approx((value(T0 + dT, P0).G0 - value(T0 - dT, P0).G0).val() / (2*dT)) );
+        CHECK( grad(props.H0) == Approx((value(T0 + dT, P0).H0 - value(T0 - dT, P0).H0).val() / (2*dT)) );
+        CHECK( grad(props.H0) == Approx(props.Cp0.val()) );
+        autodiff::unseed(T);
+
+        autodiff::seed(P);
+        props = species.standardThermoProps(T, P);
+        CHECK( grad(props.G0) == Approx((value(T0, P0 + dP).G0 - value(T0, P0 - dP).G0).val() / (2*dP)).margin(1e-12) );
+        CHECK( grad(props.G0) == Approx(props.V0.val()).margin(1e-12) ); // V0 = 0 for a gas, and so is dG0/dP
+        autodiff::unseed(P);
+    }
+}
+#endif
