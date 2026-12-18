@@ -22,16 +22,11 @@
 #include <ThermoFun/Database.h>
 #include <ThermoFun/ThermoEngine.h>
 
-// Reference values that changed in ThermoFun 2.0 (THERMOFUN_VOLUME_SI is defined from 2.0):
+// Reference values that changed in ThermoFun 2.0:
 // - Cp0 of CO2(g) has the residual heat capacity of its fluid equation of state (CORK, implementation consistent);
 // - V0 of Calcite has the Landau volume term also at exactly 298.15 K and 1 bar (ThermoFun 0.x left it out at that point).
-#ifdef THERMOFUN_VOLUME_SI
 const auto expectedCp0CO2 = 3.730939e+01;
 const auto expectedV0Calcite = 3.697821e-05;
-#else
-const auto expectedCp0CO2 = 3.710812e+01;
-const auto expectedV0Calcite = 3.689000e-05;
-#endif
 
 // Reaktoro includes
 #include <Reaktoro/Extensions/ThermoFun/ThermoFunDatabase.hpp>
@@ -228,10 +223,9 @@ TEST_CASE("Testing standard properties of gases in ThermoFunDatabase", "[ThermoF
     CHECK( species.standardThermoProps(T, 1.0e8).G0 == Approx(G0at1bar) );
 }
 
-#ifdef THERMOFUN_VOLUME_SI
 TEST_CASE("Testing derivatives of standard properties in ThermoFunDatabase", "[ThermoFunDatabase]")
 {
-    // ThermoFun 2.0 and newer give the derivatives of its values with respect to T and P. They must be in the gradient
+    // ThermoFun gives the derivatives of its values with respect to T and P. They must be in the gradient
     // of the real values when T or P is seeded (for example, in an equilibrium calculation with unknown T or P).
     ThermoFunDatabase::disableLogging();
     const auto db = ThermoFunDatabase("aq17");
@@ -261,4 +255,3 @@ TEST_CASE("Testing derivatives of standard properties in ThermoFunDatabase", "[T
         autodiff::unseed(P);
     }
 }
-#endif

@@ -30,7 +30,6 @@ function(ReaktoroFindPackage name)
     endif()
     set(${name}_FOUND ${${name}_FOUND} PARENT_SCOPE)  # export to parent (e.g., Eigen3_FOUND, Python_FOUND)
     set(${name}_DIR ${${name}_DIR} PARENT_SCOPE)  # export to parent (e.g., Eigen3_DIR, Python_DIR)
-    set(${name}_VERSION ${${name}_VERSION} PARENT_SCOPE)  # export to parent (e.g., ThermoFun_VERSION)
 endfunction()
 
 # Required dependencies
@@ -40,10 +39,7 @@ ReaktoroFindPackage(nlohmann_json 3.6.1 REQUIRED)
 ReaktoroFindPackage(Optima 0.6.0 REQUIRED)
 ReaktoroFindPackage(phreeqc4rkt 3.6.2.1 REQUIRED)
 ReaktoroFindPackage(tabulate 1.4.0 REQUIRED)
-ReaktoroFindPackage(ThermoFun REQUIRED)  # no version here: the ThermoFun config accepts only its own major version, and 0.4.x, 0.5.x and 2.x all work
-if(ThermoFun_VERSION VERSION_LESS 0.4.5)
-    message(FATAL_ERROR "Reaktoro needs ThermoFun 0.4.5 or newer, but found version ${ThermoFun_VERSION} in ${ThermoFun_DIR}.")
-endif()
+ReaktoroFindPackage(ThermoFun 2.0 REQUIRED)
 ReaktoroFindPackage(tsl-ordered-map 1.0.0 REQUIRED)
 ReaktoroFindPackage(yaml-cpp 0.6.3 REQUIRED)
 

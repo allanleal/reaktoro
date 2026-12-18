@@ -19,16 +19,12 @@
 from reaktoro import *
 import os
 import pytest
-import thermofun
 
 
-# Reference values that changed in ThermoFun 2.0 (the module has volume_unit from 2.0):
+# Reference values that changed in ThermoFun 2.0:
 # - Cp0 of CO2(g) has the residual heat capacity of its fluid equation of state (CORK, implementation consistent);
 # - V0 of Calcite has the Landau volume term also at exactly 298.15 K and 1 bar (ThermoFun 0.x left it out at that point).
-if hasattr(thermofun, "volume_unit"):
-    expectedCp0CO2, expectedV0Calcite = 3.730939e+01, 3.697821e-05
-else:
-    expectedCp0CO2, expectedV0Calcite = 3.710812e+01, 3.689000e-05
+expectedCp0CO2, expectedV0Calcite = 3.730939e+01, 3.697821e-05
 
 
 dir = os.path.dirname(os.path.realpath(__file__))

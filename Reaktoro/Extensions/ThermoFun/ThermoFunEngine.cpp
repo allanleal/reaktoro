@@ -26,52 +26,12 @@
 namespace Reaktoro {
 namespace {
 
-// The factor from a ThermoFun volume to m3/mol. ThermoFun 2.0 and newer give m3/mol (and define THERMOFUN_VOLUME_SI);
-// older versions give J/bar.
-#ifdef THERMOFUN_VOLUME_SI
-constexpr double volumeToCubicMeters = 1.0;
-#else
-constexpr double volumeToCubicMeters = 1.0e-05;
-#endif
-
-// Reaktoro adds the terms RT ln(P/Pr) and RT ln(phi) of a gas in its activity models. So the standard properties of a gas
-// must be those at the reference pressure. ThermoFun 2.0 adds both terms to G by default; these options remove them.
-// Older versions of ThermoFun do not have the options (or have them off), and give G at the reference pressure.
-template<typename Preferences>
-auto removePressureTermOfGases(Preferences& p, int) -> decltype(p.apply_pressure_correction_to_gas_props = false, void())
+/// Convert a ThermoFun value into a real. ThermoFun gives the value and its exact derivatives ddt (per K) and ddp (per Pa);
+/// the derivatives go into the gradient of the real, by the chain rule with the seeds of T and P.
+auto convertScalar(const Reaktoro_::ThermoScalar& x, const real& T, const real& P) -> real
 {
-    p.apply_pressure_correction_to_gas_props = false;
-}
-template<typename Preferences>
-auto removePressureTermOfGases(Preferences&, long) -> void {}
-
-template<typename Preferences>
-auto removeFugacityTermOfGases(Preferences& p, int) -> decltype(p.cancel_fugacity_coefficient_in_gas_props = true, void())
-{
-    p.cancel_fugacity_coefficient_in_gas_props = true;
-}
-template<typename Preferences>
-auto removeFugacityTermOfGases(Preferences&, long) -> void {}
-
-template<typename Engine>
-auto useStandardStateOfGases(Engine& engine, int) -> decltype(engine.preferences(), void())
-{
-    removePressureTermOfGases(engine.preferences(), 0);
-    removeFugacityTermOfGases(engine.preferences(), 0);
-}
-template<typename Engine>
-auto useStandardStateOfGases(Engine&, long) -> void {}
-
-/// Convert a ThermoFun value into a real. ThermoFun 2.0 and newer give exact derivatives ddt (per K) and ddp (per Pa):
-/// they go into the gradient of the real, by the chain rule with the seeds of T and P. Older versions: the value only.
-template<typename Scalar>
-auto convertScalar(const Scalar& x, const real& T, const real& P, double factor = 1.0) -> real
-{
-    // In ThermoFun 2.0 and newer, val is a number type that converts to double, but not to real by assignment
-    real converted = static_cast<double>(x.val) * factor;
-#ifdef THERMOFUN_VOLUME_SI
-    converted[1] = (static_cast<double>(x.ddt) * T[1] + static_cast<double>(x.ddp) * P[1]) * factor;
-#endif
+    real converted = static_cast<double>(x.val);  // val converts to double, but not to real by assignment
+    converted[1] = static_cast<double>(x.ddt) * T[1] + static_cast<double>(x.ddp) * P[1];
     return converted;
 }
 
@@ -80,7 +40,7 @@ auto convertProps(const ThermoFun::ThermoPropertiesSubstance& other, const Therm
     StandardThermoProps converted;
     converted.G0  = convertScalar(other.gibbs_energy, T, P);
     converted.H0  = convertScalar(other.enthalpy, T, P);
-    converted.V0  = convertScalar(other.volume, T, P, volumeToCubicMeters);
+    converted.V0  = convertScalar(other.volume, T, P);
     converted.Cp0 = convertScalar(other.heat_capacity_cp, T, P);
 
     // Reaktoro expects zero standard molar volumes for gases.
@@ -107,8 +67,9 @@ struct ThermoFunEngine::Impl
         // Set solvent symbol, the HGK, JN water solvent model are defined in this record
         engine.setSolventSymbol("H2O@");
 
-        // The properties of gases at the reference pressure (see useStandardStateOfGases)
-        useStandardStateOfGases(engine, 0);
+        // Reaktoro adds RT ln(P/Pr) and RT ln(phi) of a gas in its activity models, so G of a gas must be that at the
+        // reference pressure. ThermoFun adds both terms by default; this option removes them.
+        engine.preferences().useStandardStateOfGases();
     }
 
     /// Return the standard thermodynamic properties of a chemical species with given name.
